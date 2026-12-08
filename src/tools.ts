@@ -1,5 +1,6 @@
 import { submitShoppingList } from "./billing";
 import { z } from "zod";
+import { executeUsGrocerTool } from "./grocers/execute";
 import type { Env, Identity, ToolName } from "./types";
 import { toolInputs, normaliseList, recipeOutput } from "./schemas";
 import { upstream, ToolError } from "./upstream";
@@ -186,6 +187,19 @@ export async function executeTool(
         },
       ],
     };
+  }
+  if (
+    name === "find_stores" ||
+    name === "search_products" ||
+    name === "match_store_list" ||
+    name === "connect_store" ||
+    name === "add_to_cart" ||
+    name === "disconnect_store"
+  )
+    return executeUsGrocerTool(name, args, env, identity);
+  if (name !== "basket_link") {
+    const unknown: never = name;
+    throw new ToolError("UNKNOWN_TOOL", String(unknown));
   }
   const input = toolInputs.basket_link.parse(args);
   const items = normaliseList(input.list);

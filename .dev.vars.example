@@ -1,6 +1,12 @@
 # Do not use these placeholders in a deployed Worker.
 USAGE_HMAC_KEY=GENERATE_AT_LEAST_32_RANDOM_BYTES
 SALLY_ANONYMOUS_TOKEN=DEV_SALLY_GUEST_TOKEN
+# Kroger developer app for Ralphs and other Kroger-family stores.
+# Register at https://developer.kroger.com and copy these into this file locally.
+# Wrangler reads .dev.vars. Do not commit real values.
+KROGER_CLIENT_ID=
+KROGER_CLIENT_SECRET=
+KROGER_REDIRECT_URI=http://localhost:8787/connect/kroger/callback
 # Optional trained inference service; configure all three together.
 # NANO_SHADOW_URL=https://YOUR_APPROVED_NANO_WORKER
 # NANO_SHADOW_SHA256=APPROVED_CHECKPOINT_SHA256

@@ -276,3 +276,69 @@ test("recipe view distinguishes confirmed and unknown serving counts", async ({
   ).toHaveCount(0);
   await expect(page.getByText(/Check: Sally has not confirmed/)).toBeVisible();
 });
+
+test("Ralphs catalogue cards show dollars, aisle and an unordered cart handoff", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:8789");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            store_matches: [
+              {
+                item: "milk",
+                product: {
+                  name: "Kroger 2% Reduced Fat Milk",
+                  pack_size: "1 gal",
+                  aisle: "Aisle 35, bay 13, shelf 2",
+                  availability: "HIGH",
+                  price: 1.59,
+                  currency: "USD",
+                  url: "https://www.ralphs.com/p/kroger-2-reduced-fat-milk/0001111041700",
+                },
+                notes: [{ text: "Confirm the pack covers the quantity." }],
+              },
+            ],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("$1.59", { exact: true })).toBeVisible();
+  await expect(page.getByText("Aisle 35, bay 13, shelf 2")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View at retailer" }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.ralphs.com/p/kroger-2-reduced-fat-milk/0001111041700",
+  );
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            order_placed: false,
+            handoff_url: "https://www.ralphs.com",
+            message:
+              "Kroger accepted these items into the cart. No order was placed and nothing was paid.",
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("Cart updated — no order placed")).toBeVisible();
+  await expect(page.getByText(/No order was placed/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review the cart and check out yourself" }),
+  ).toHaveAttribute("href", "https://www.ralphs.com/");
+});

@@ -1,7 +1,7 @@
 {
   "name": "sally",
   "version": "0.1.2",
-  "description": "Sally by HeySalad® is HeySalad Inc.’s AI grocery assistant. Turn recipes into shopping lists, review supplied product candidates from Tesco, ASDA, Waitrose or Ocado, and prepare a Sally Chrome extension basket handoff. You always check out and pay.",
+  "description": "Sally by HeySalad® is HeySalad Inc.’s AI grocery assistant. Turn recipes into shopping lists, review supplied product candidates from Tesco, ASDA, Waitrose or Ocado, and prepare a Sally Chrome extension basket handoff. For Ralphs and other Kroger-family US stores, search the Kroger catalogue and add reviewed items to a cart. You always check out and pay.",
   "author": {
     "name": "HeySalad Inc.",
     "email": "peter@heysalad.ai"
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "Sally by HeySalad®",
     "shortDescription": "love your food",
-    "longDescription": "Sally by HeySalad® is HeySalad Inc.’s AI grocery assistant. Turn recipes into shopping lists, review supplied product candidates from Tesco, ASDA, Waitrose or Ocado, and prepare a Sally Chrome extension basket handoff. You always check out and pay.",
+    "longDescription": "Sally by HeySalad® is HeySalad Inc.’s AI grocery assistant. Turn recipes into shopping lists, review supplied product candidates from Tesco, ASDA, Waitrose or Ocado, and prepare a Sally Chrome extension basket handoff. For Ralphs and other Kroger-family US stores, search the Kroger catalogue and add reviewed items to a cart. You always check out and pay.",
     "developerName": "HeySalad Inc.",
     "category": "Productivity",
     "capabilities": [

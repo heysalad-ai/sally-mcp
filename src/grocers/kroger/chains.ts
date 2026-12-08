@@ -1,0 +1,37 @@
+/** Storefronts for checkout handoff. Product data still comes from the Kroger API. */
+export const KROGER_STOREFRONTS = {
+  Ralphs: "https://www.ralphs.com",
+  Kroger: "https://www.kroger.com",
+  "Fred Meyer": "https://www.fredmeyer.com",
+  "King Soopers": "https://www.kingsoopers.com",
+  "Harris Teeter": "https://www.harristeeter.com",
+  "Fry's": "https://www.frysfood.com",
+  QFC: "https://www.qfc.com",
+  "Smith's": "https://www.smithsfoodanddrug.com",
+  Dillons: "https://www.dillons.com",
+  "Food 4 Less": "https://www.food4less.com",
+  "Foods Co": "https://www.foodsco.net",
+  "City Market": "https://www.citymarket.com",
+  "Mariano's": "https://www.marianos.com",
+  "Metro Market": "https://www.metromarket.net",
+  "Pick 'n Save": "https://www.picknsave.com",
+  Bakers: "https://www.bakersplus.com",
+  "Baker's": "https://www.bakersplus.com",
+  Gerbes: "https://www.gerbes.com",
+  JayC: "https://www.jaycfoods.com",
+  "Jay C": "https://www.jaycfoods.com",
+  "Pay Less": "https://www.pay-less.com",
+  "Owen's": "https://www.owensmarket.com",
+  Ruler: "https://www.rulerfoods.com",
+} as const;
+
+export function storefrontFor(chain: string): string {
+  if (Object.prototype.hasOwnProperty.call(KROGER_STOREFRONTS, chain))
+    return KROGER_STOREFRONTS[chain as keyof typeof KROGER_STOREFRONTS];
+  return "https://www.kroger.com";
+}
+
+export function checkoutNote(chain: string): string {
+  const site = storefrontFor(chain);
+  return `No order was placed and nothing was paid. Review the cart, then check out and pay yourself on ${site} or in the banner's app.`;
+}
