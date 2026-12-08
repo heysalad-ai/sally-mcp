@@ -37,13 +37,14 @@ export const product = z
   })
   .strict();
 const usGrocer = z.enum(["kroger"]).default("kroger");
-const krogerChain = z
+const krogerChainName = z
   .string()
   .trim()
   .min(1)
   .max(40)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9 '&./-]*$/)
-  .default("Ralphs");
+  .regex(/^[A-Za-z0-9][A-Za-z0-9 '&./-]*$/);
+const krogerChain = krogerChainName.default("Ralphs");
+const krogerChainOptional = krogerChainName.optional();
 const storeLocationId = z.string().regex(/^[A-Za-z0-9]{8}$/);
 const storeList = z
   .array(z.union([z.string().trim().min(1).max(200), item]))
@@ -113,7 +114,7 @@ export const toolInputs = {
     .object({
       location_id: storeLocationId,
       term: z.string().trim().min(3).max(80),
-      chain: krogerChain,
+      chain: krogerChainOptional,
       grocer: usGrocer,
       limit: z.number().int().min(1).max(10).default(5),
     })
@@ -122,7 +123,7 @@ export const toolInputs = {
     .object({
       location_id: storeLocationId,
       list: storeList,
-      chain: krogerChain,
+      chain: krogerChainOptional,
       grocer: usGrocer,
     })
     .strict(),

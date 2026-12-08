@@ -18,7 +18,9 @@ const allowedPath = (path) =>
   path === "/authorize" ||
   path.startsWith("/authorize/") ||
   path.startsWith("/oauth/") ||
-  path.startsWith("/brand/");
+  path.startsWith("/brand/") ||
+  path === "/connect/kroger/start" ||
+  path === "/connect/kroger/callback";
 
 export async function proxyRequest(
   request,

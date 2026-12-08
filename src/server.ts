@@ -118,9 +118,12 @@ export async function handleMcp(req: Request, env: Env, identity?: Identity) {
         description: descriptions[name],
         inputSchema: toolInputs[name],
         annotations: {
-          readOnlyHint: name !== "add_to_cart" && name !== "disconnect_store",
+          readOnlyHint:
+            name !== "add_to_cart" &&
+            name !== "disconnect_store" &&
+            name !== "connect_store",
           destructiveHint: false,
-          idempotentHint: name !== "add_to_cart",
+          idempotentHint: name !== "add_to_cart" && name !== "connect_store",
           openWorldHint: name !== "basket_link",
         },
         _meta: {

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { KROGER_STOREFRONTS } from "../../src/grocers/kroger/chains";
 test("verified retailer image hosts load without becoming product-link destinations", async ({
   page,
 }) => {
@@ -387,4 +388,60 @@ test("Ralphs catalogue cards show dollars, aisle and an unordered cart handoff",
   );
   await expect(page.getByText("$3.49", { exact: true })).toBeVisible();
   await expect(page.getByText("Aisle 12")).toBeVisible();
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            authorization_url:
+              "http://localhost:8787/connect/kroger/start?state=11111111-1111-4111-8111-111111111111",
+            connected: false,
+            instructions: ["Confirm this Sally account."],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(
+    page.getByRole("link", { name: "Continue to Kroger" }),
+  ).toHaveAttribute(
+    "href",
+    "http://localhost:8787/connect/kroger/start?state=11111111-1111-4111-8111-111111111111",
+  );
+});
+
+test("each Kroger banner keeps its own product link", async ({ page }) => {
+  const sites = [...new Set(Object.values(KROGER_STOREFRONTS))];
+  await page.goto("http://127.0.0.1:8789");
+  await page.evaluate((sites) => {
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            products: sites.map((site) => ({
+              name: site,
+              pack_size: "1",
+              availability: "TEMPORARILY_OUT_OF_STOCK",
+              price: 1,
+              currency: "USD",
+              url: `${site}/p/item/0001111041700`,
+            })),
+          },
+        },
+      },
+      "*",
+    );
+  }, sites);
+  for (const site of sites)
+    await expect(
+      page.locator(`a[href="${site}/p/item/0001111041700"]`),
+    ).toHaveCount(1);
+  await expect(
+    page.getByText("Temporarily out of stock").first(),
+  ).toBeVisible();
 });

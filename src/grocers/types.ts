@@ -63,13 +63,13 @@ export interface FindStoresQuery {
 export interface SearchProductsQuery {
   locationId: string;
   term: string;
-  chain: string;
+  chain?: string;
   limit: number;
 }
 
 export interface MatchListQuery {
   locationId: string;
-  chain: string;
+  chain?: string;
   items: { name: string; quantity: number; unit?: string }[];
 }
 

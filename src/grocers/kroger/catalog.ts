@@ -280,24 +280,61 @@ export function rankProducts(
           score += 2;
         }
       }
+      if (hits === 0) return null;
       if (wanted.length && hits === wanted.length) score += 3;
       if (product.in_stock === true) score += 4;
       if (product.in_stock === false) score -= 6;
       score -= index * 0.01;
       return { product, index, score };
     })
+    .filter((entry) => entry !== null)
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.product);
 }
 
-const boundary = (chain: string) => ({
+const boundary = (chain: string | null) => ({
   grocer: "kroger" as const,
   chain,
   checkout: false as const,
   payment: false as const,
-  handoff_url: storefrontFor(chain),
-  disclaimer: `Prices, aisles and stock are Kroger API observations for this store, not a placed order. ${checkoutNote(chain)}`,
+  handoff_url: chain ? storefrontFor(chain) : null,
+  disclaimer: `Prices, aisles and stock are Kroger API observations for this store, not a placed order. ${chain ? checkoutNote(chain) : "No order was placed and nothing was paid. Check out on the store's own website or app."}`,
 });
+
+const locationRecord = z.object({ chain: z.string().optional() }).passthrough();
+
+async function bannerForLocation(
+  env: Env,
+  locationId: string,
+  requested?: string,
+): Promise<string | null> {
+  if (requested) return canonicalChain(requested);
+  try {
+    const response = await withClient(env, async (token) => {
+      const response = await krogerRequest(
+        env,
+        `locations/${locationId}`,
+        token,
+      );
+      raise(response, [200]);
+      return response;
+    });
+    const parsed = z
+      .object({
+        chain: z.string().optional(),
+        data: z.union([locationRecord, z.array(locationRecord)]).optional(),
+      })
+      .passthrough()
+      .safeParse(response.json);
+    if (!parsed.success) return null;
+    const data = parsed.data.data;
+    const raw =
+      parsed.data.chain ?? (Array.isArray(data) ? data[0]?.chain : data?.chain);
+    return raw ? canonicalChain(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function findKrogerStores(env: Env, query: FindStoresQuery) {
   const zip = query.zip.slice(0, 5);
@@ -353,7 +390,7 @@ export async function searchKrogerProducts(
   env: Env,
   query: SearchProductsQuery,
 ) {
-  const chain = canonicalChain(query.chain);
+  const chain = await bannerForLocation(env, query.locationId, query.chain);
   const term = krogerTerm(query.term);
   if (!term)
     throw new ToolError(
@@ -383,7 +420,7 @@ async function fetchProducts(
   env: Env,
   locationId: string,
   term: string,
-  query: { chain: string; limit: number },
+  query: { chain: string | null; limit: number },
 ): Promise<CatalogueProduct[]> {
   const response = await withClient(env, async (token) => {
     const response = await krogerRequest(env, "products", token, {
@@ -403,13 +440,13 @@ async function fetchProducts(
       "Kroger returned an unexpected product list. Nothing was ordered.",
     );
   return parsed.data.data
-    .map((product) => mapProduct(query.chain, product))
+    .map((product) => mapProduct(query.chain ?? "", product))
     .filter((product): product is CatalogueProduct => product !== null)
     .slice(0, query.limit);
 }
 
 export async function matchKrogerList(env: Env, query: MatchListQuery) {
-  const chain = canonicalChain(query.chain);
+  const chain = await bannerForLocation(env, query.locationId, query.chain);
   const matches: StoreMatch[] = [];
   for (const item of query.items) {
     const term = krogerTerm(item.name);

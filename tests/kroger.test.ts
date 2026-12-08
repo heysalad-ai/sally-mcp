@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeTool } from "../src/tools";
 import { toolInputs } from "../src/schemas";
 import { handleKrogerCallback } from "../src/grocers/kroger/oauth";
-import { KROGER_STOREFRONTS } from "../src/grocers/kroger/chains";
 import type { Env, Identity } from "../src/types";
 
 const identity: Identity = {
@@ -166,6 +164,8 @@ beforeEach(() => {
     );
     if (url.pathname.endsWith("/locations"))
       return Response.json({ data: [location] });
+    if (/\/locations\/[A-Za-z0-9]{8}$/.test(url.pathname))
+      return Response.json({ data: location });
     if (url.pathname.endsWith("/products"))
       return Response.json({ data: [outOfStock, milk] });
     if (
@@ -187,10 +187,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 function cookieHeader(response: Response | null): string {
   const match = (response?.headers.get("Set-Cookie") ?? "").match(
-    /__Host-sally-kroger=([^;]+)/,
+    /(__Host-sally-kroger-[^=]+)=([^;]+)/,
   );
   if (!match) throw new Error("missing browser cookie");
-  return `__Host-sally-kroger=${match[1]}`;
+  return `${match[1]}=${match[2]}`;
 }
 
 async function connectAccount(code = "auth-code-1") {
@@ -420,7 +420,9 @@ describe("Kroger catalogue", () => {
     expect(skipped).toMatchObject({
       store_matches: [{ product: null }],
     });
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(
+      fetcher.mock.calls.some((call) => String(call[0]).includes("/products")),
+    ).toBe(false);
   });
 
   it("refuses live calls when Kroger credentials are missing", async () => {
@@ -705,7 +707,41 @@ describe("Kroger cart connection", () => {
   });
 
   it("retries a catalogue call when the cached client token is rejected", async () => {
-    let productCalls = 0;
+    let grants = 0;
+    fetcher.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const authorization = new Headers(init?.headers).get("Authorization");
+        if (url.pathname.endsWith("/connect/oauth2/token")) {
+          grants += 1;
+          return Response.json({
+            access_token: grants === 1 ? "rejected-token" : "fresh-token",
+            expires_in: 1800,
+            token_type: "bearer",
+            scope: "product.compact",
+          });
+        }
+        if (/\/locations\/[A-Za-z0-9]{8}$/.test(url.pathname))
+          return Response.json({ data: location });
+        if (url.pathname.endsWith("/products")) {
+          if (authorization !== "Bearer fresh-token")
+            return Response.json({ error: "unauthorized" }, { status: 401 });
+          return Response.json({ data: [milk] });
+        }
+        return Response.json({ error: "unexpected" }, { status: 500 });
+      },
+    );
+    const result = await executeTool(
+      "search_products",
+      { location_id: "01400943", term: "milk" },
+      env,
+      identity,
+    );
+    expect(grants).toBe(2);
+    expect(result).toMatchObject({ products: [{ upc: "0001111041700" }] });
+  });
+
+  it("uses the store banner when a search does not name a chain", async () => {
     fetcher.mockImplementation(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/connect/oauth2/token"))
@@ -715,12 +751,12 @@ describe("Kroger cart connection", () => {
           token_type: "bearer",
           scope: "product.compact",
         });
-      if (url.pathname.endsWith("/products")) {
-        productCalls += 1;
-        if (productCalls === 1)
-          return Response.json({ error: "unauthorized" }, { status: 401 });
+      if (/\/locations\/[A-Za-z0-9]{8}$/.test(url.pathname))
+        return Response.json({
+          data: { ...location, chain: "Fred Meyer" },
+        });
+      if (url.pathname.endsWith("/products"))
         return Response.json({ data: [milk] });
-      }
       return Response.json({ error: "unexpected" }, { status: 500 });
     });
     const result = await executeTool(
@@ -729,8 +765,59 @@ describe("Kroger cart connection", () => {
       env,
       identity,
     );
-    expect(productCalls).toBe(2);
-    expect(result).toMatchObject({ products: [{ upc: "0001111041700" }] });
+    expect(result).toMatchObject({
+      chain: "Fred Meyer",
+      handoff_url: "https://www.fredmeyer.com",
+      products: [
+        {
+          url: "https://www.fredmeyer.com/p/kroger-2-reduced-fat-milk/0001111041700",
+        },
+      ],
+    });
+  });
+
+  it("does not match an unrelated in-stock product", async () => {
+    fetcher.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/connect/oauth2/token"))
+        return Response.json({
+          access_token: "client-token",
+          expires_in: 1800,
+          token_type: "bearer",
+          scope: "product.compact",
+        });
+      if (/\/locations\/[A-Za-z0-9]{8}$/.test(url.pathname))
+        return Response.json({ data: location });
+      if (url.pathname.endsWith("/products"))
+        return Response.json({
+          data: [
+            {
+              ...milk,
+              description: "Orange Juice",
+              productId: "0000000000001",
+              upc: "0000000000001",
+              items: [
+                {
+                  inventory: { stockLevel: "HIGH" },
+                  price: { regular: 3 },
+                  size: "1 gal",
+                },
+              ],
+            },
+            outOfStock,
+          ],
+        });
+      return Response.json({ error: "unexpected" }, { status: 500 });
+    });
+    const result = await executeTool(
+      "match_store_list",
+      { location_id: "01400943", list: ["whole milk"] },
+      env,
+      identity,
+    );
+    expect(result).toMatchObject({
+      store_matches: [{ product: { upc: "0001111040101", in_stock: false } }],
+    });
   });
 
   it("keeps a lowercase Ralphs chain on the Ralphs site", async () => {
@@ -844,7 +931,9 @@ describe("Kroger cart connection", () => {
     );
     await executeTool("disconnect_store", {}, env, identity);
     release();
-    await expect(adding).rejects.toThrow(/removed/);
+    await expect(adding).rejects.toThrow(
+      /current connection was left in place/,
+    );
     clock.mockRestore();
     expect(await executeTool("connect_store", {}, env, identity)).toMatchObject(
       { connected: false },
@@ -870,10 +959,4 @@ it("rejects unknown grocers, checkout fields and unbounded store lists", () => {
     }).success,
   ).toBe(false);
   expect(toolInputs.find_stores.safeParse({ zip: "90210" }).success).toBe(true);
-});
-
-it("allows every Kroger banner storefront in the product widget", () => {
-  const html = readFileSync("ui/products.html", "utf8");
-  for (const url of Object.values(KROGER_STOREFRONTS))
-    expect(html).toContain(`'${new URL(url).hostname}'`);
 });

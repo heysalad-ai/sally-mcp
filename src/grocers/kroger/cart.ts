@@ -108,11 +108,23 @@ export async function addKrogerCartItems(
         );
       const addedUpcs: string[] = [];
       for (const item of items) {
-        const added = await krogerRequest(env, `carts/${id}/items`, token, {
-          method: "POST",
-          body: item,
-        });
-        if (!accepted(added.status)) fail(added, chain, addedUpcs);
+        try {
+          const added = await krogerRequest(env, `carts/${id}/items`, token, {
+            method: "POST",
+            body: item,
+          });
+          if (!accepted(added.status)) fail(added, chain, addedUpcs);
+        } catch (error) {
+          if (error instanceof ToolError && error.code === "KROGER_CART_FAILED")
+            throw error;
+          const progress = addedUpcs.length
+            ? ` Items already accepted: ${addedUpcs.join(", ")}.`
+            : "";
+          throw new ToolError(
+            "KROGER_CART_FAILED",
+            `Kroger did not finish the cart update.${progress} The outcome for ${item.upc} is unknown. Review the cart before retrying. ${checkoutNote(chain)}`,
+          );
+        }
         addedUpcs.push(item.upc);
       }
     }

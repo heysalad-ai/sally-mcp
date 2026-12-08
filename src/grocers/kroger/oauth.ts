@@ -47,14 +47,20 @@ function page(
   );
 }
 
-function browserCookie(value: string, maxAge = 600): string {
-  return `__Host-sally-kroger=${value}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+function browserCookie(state: string, value: string, maxAge = 600): string {
+  return `__Host-sally-kroger-${state}=${value}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
 }
 
-function readBrowser(req: Request): string | undefined {
+function readBrowser(req: Request, state: string): string | undefined {
   return req.headers
     .get("Cookie")
-    ?.match(/(?:^|;\s*)__Host-sally-kroger=([^;]+)/)?.[1];
+    ?.match(new RegExp(`(?:^|;\\s*)__Host-sally-kroger-${state}=([^;]+)`))?.[1];
+}
+
+export function isKrogerBrowserRequest(env: Env, url: URL): boolean {
+  if (url.pathname === START_PATH) return true;
+  const callback = krogerCallbackPath(env);
+  return Boolean(callback && url.pathname === callback);
 }
 
 function startUrl(env: Env, state: string): string {
@@ -111,7 +117,7 @@ export async function beginKrogerConnect(env: Env, identity: Identity) {
       "Open the Sally confirmation link in the same browser and confirm it with the Sally email for this account.",
       "Sally then sends you to Kroger. Sign in there and approve cart access. Sally never sees the retailer password.",
       "Return to Sally and add only the products you have reviewed.",
-      checkoutNote("Ralphs"),
+      "Check out and pay on the selected banner's website or in its app. This connection does not place an order.",
     ],
   };
 }
@@ -164,7 +170,7 @@ async function handleStart(req: Request, env: Env): Promise<Response> {
     return page(
       `<p>Confirm the Sally account that asked to connect Kroger. Continue only if you started this from your own Sally chat.</p><form method="post" action="${START_PATH}"><input type="hidden" name="state" value="${esc(state)}"><label>Sally email<input name="email" type="email" required autocomplete="email" maxlength="254"></label><button>Email a sign-in code</button></form>`,
       200,
-      { "Set-Cookie": browserCookie(pending.browser) },
+      { "Set-Cookie": browserCookie(state, pending.browser) },
     );
   }
   if (req.method !== "POST") return page("<p>Not found.</p>", 404);
@@ -181,7 +187,7 @@ async function handleStart(req: Request, env: Env): Promise<Response> {
       400,
     );
   const pending = await readPending(env, state.data);
-  if (!pending || readBrowser(req) !== pending.browser)
+  if (!pending || readBrowser(req, state.data) !== pending.browser)
     return page(
       "<p>Open the confirmation link in the same browser that received it. Nothing was ordered.</p>",
       400,
@@ -283,7 +289,7 @@ async function handleCallback(req: Request, env: Env): Promise<Response> {
         "<p>This Kroger connection link expired. Nothing was ordered. Start again from Sally.</p>",
         400,
       );
-    if (!pending.confirmed || readBrowser(req) !== pending.browser)
+    if (!pending.confirmed || readBrowser(req, state) !== pending.browser)
       return page(
         "<p>Confirm your Sally account in the same browser before connecting Kroger. Nothing was ordered.</p>",
         400,

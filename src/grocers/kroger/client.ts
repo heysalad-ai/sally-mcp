@@ -36,6 +36,7 @@ const storedToken = z.object({
   refresh_token: z.string().min(8).optional(),
   expires_at: z.number(),
   scope: z.string().optional(),
+  generation: z.string().optional(),
 });
 type StoredToken = z.infer<typeof storedToken>;
 
@@ -84,10 +85,16 @@ export function requireKrogerConfig(env: Env): KrogerConfig {
       "KROGER_API_BASE is not a valid URL.",
     );
   }
-  if (api.protocol !== "https:" || api.username || api.password)
+  if (
+    api.protocol !== "https:" ||
+    api.username ||
+    api.password ||
+    api.search ||
+    api.hash
+  )
     throw new ToolError(
       "KROGER_NOT_CONFIGURED",
-      "Kroger API base must be an https URL without credentials.",
+      "Kroger API base must be an https URL without credentials, a query string, or a fragment.",
     );
   return {
     clientId,
@@ -396,14 +403,21 @@ async function commitStored(
   token: StoredToken,
   generationBefore: string,
 ): Promise<void> {
-  await writeStored(env, customerKey(userId), token);
-  if ((await customerGeneration(env, userId)) !== generationBefore) {
-    await env.OAUTH_KV.delete(customerKey(userId));
+  if ((await customerGeneration(env, userId)) !== generationBefore)
     throw new ToolError(
       "KROGER_RECONNECT",
-      "The Kroger connection was removed before the new token could be saved. Connect again if you still want cart access. Nothing was ordered.",
+      "The Kroger connection changed before the new token could be saved. The current connection was left in place. Nothing was ordered.",
     );
-  }
+  const stamped = { ...token, generation: generationBefore };
+  await writeStored(env, customerKey(userId), stamped);
+  if ((await customerGeneration(env, userId)) === generationBefore) return;
+  const current = await readStored(env, customerKey(userId));
+  if (current?.generation === generationBefore)
+    await env.OAUTH_KV.delete(customerKey(userId));
+  throw new ToolError(
+    "KROGER_RECONNECT",
+    "The Kroger connection changed before the new token could be saved. The current connection was left in place. Nothing was ordered.",
+  );
 }
 
 export async function saveCustomerToken(
