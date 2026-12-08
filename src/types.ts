@@ -17,6 +17,12 @@ export interface Env {
   KROGER_CLIENT_SECRET?: string;
   KROGER_REDIRECT_URI?: string;
   KROGER_API_BASE?: string;
+  WALMART_CONSUMER_ID?: string;
+  WALMART_PRIVATE_KEY?: string;
+  WALMART_KEY_VERSION?: string;
+  WALMART_PUBLISHER_ID?: string;
+  INSTACART_API_KEY?: string;
+  INSTACART_API_BASE?: string;
 }
 export interface Identity {
   userId: string;

@@ -19,6 +19,11 @@ function cartItem(
   item: AddToCartQuery["items"][number],
   modality: AddToCartQuery["modality"],
 ) {
+  if (!item.upc)
+    throw new ToolError(
+      "INVALID_CART",
+      "Kroger cart items need a UPC. Nothing was ordered.",
+    );
   return {
     upc: item.upc,
     quantity: item.quantity,
@@ -121,6 +126,7 @@ export async function addKrogerCartItems(
     grocer: "kroger" as const,
     chain,
     modality: query.modality,
+    selected_store_locked: false as const,
     items: query.items.map((item) => ({
       upc: item.upc,
       quantity: item.quantity,

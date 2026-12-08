@@ -25,7 +25,10 @@ export async function executeUsGrocerTool(
       return record(
         await getGrocer(input.grocer).findStores(env, {
           zip: input.zip,
-          chain: input.chain,
+          chain:
+            input.grocer === "kroger"
+              ? (input.chain ?? "Ralphs")
+              : input.grocer,
           limit: input.limit,
           radiusMiles: input.radius_miles,
         }),
@@ -37,8 +40,12 @@ export async function executeUsGrocerTool(
         await getGrocer(input.grocer).searchProducts(env, {
           locationId: input.location_id,
           term: input.term,
-          chain: input.chain,
+          chain:
+            input.grocer === "kroger"
+              ? (input.chain ?? "Ralphs")
+              : input.grocer,
           limit: input.limit,
+          ...(input.zip ? { zip: input.zip } : {}),
         }),
       );
     }
@@ -47,8 +54,12 @@ export async function executeUsGrocerTool(
       return record(
         await getGrocer(input.grocer).matchList(env, {
           locationId: input.location_id,
-          chain: input.chain,
+          chain:
+            input.grocer === "kroger"
+              ? (input.chain ?? "Ralphs")
+              : input.grocer,
           items: normaliseList(input.list),
+          ...(input.zip ? { zip: input.zip } : {}),
         }),
       );
     }
@@ -64,9 +75,16 @@ export async function executeUsGrocerTool(
       const input = toolInputs.add_to_cart.parse(args);
       return record(
         await getGrocer(input.grocer).addToCart(env, identity, {
-          chain: input.chain,
-          modality: input.modality,
+          chain:
+            input.grocer === "kroger"
+              ? (input.chain ?? "Ralphs")
+              : input.grocer,
+          modality:
+            input.modality ??
+            (input.grocer === "kroger" ? "PICKUP" : "DELIVERY"),
           items: input.items,
+          ...(input.location_id ? { locationId: input.location_id } : {}),
+          ...(input.zip ? { zip: input.zip } : {}),
         }),
       );
     }
