@@ -7,6 +7,14 @@ SALLY_ANONYMOUS_TOKEN=DEV_SALLY_GUEST_TOKEN
 KROGER_CLIENT_ID=
 KROGER_CLIENT_SECRET=
 KROGER_REDIRECT_URI=http://localhost:8787/connect/kroger/callback
+# Walmart affiliate app. PEM newlines may be written as \n. Do not commit the private key.
+WALMART_CONSUMER_ID=
+WALMART_KEY_VERSION=1
+WALMART_PUBLISHER_ID=
+WALMART_PRIVATE_KEY=
+# Instacart development key for US Aldi. Production host is not the default.
+INSTACART_API_KEY=
+# INSTACART_API_BASE=https://connect.dev.instacart.tools
 # Optional trained inference service; configure all three together.
 # NANO_SHADOW_URL=https://YOUR_APPROVED_NANO_WORKER
 # NANO_SHADOW_SHA256=APPROVED_CHECKPOINT_SHA256

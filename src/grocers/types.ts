@@ -1,6 +1,6 @@
 import type { Env, Identity } from "../types";
 
-export type GrocerId = "kroger";
+export type GrocerId = "kroger" | "walmart" | "aldi";
 export type CartModality = "PICKUP" | "DELIVERY" | "SHIP";
 
 export interface StoreSummary {
@@ -65,24 +65,30 @@ export interface SearchProductsQuery {
   term: string;
   chain: string;
   limit: number;
+  zip?: string;
 }
 
 export interface MatchListQuery {
   locationId: string;
   chain: string;
   items: { name: string; quantity: number; unit?: string }[];
+  zip?: string;
 }
 
 export interface CartItemInput {
-  upc: string;
+  upc?: string;
+  item_id?: string;
   quantity: number;
   name?: string;
+  unit?: string;
 }
 
 export interface AddToCartQuery {
   chain: string;
   modality: CartModality;
   items: CartItemInput[];
+  locationId?: string;
+  zip?: string;
 }
 
 export interface UsGrocer {

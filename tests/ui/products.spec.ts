@@ -388,3 +388,86 @@ test("Ralphs catalogue cards show dollars, aisle and an unordered cart handoff",
   await expect(page.getByText("$3.49", { exact: true })).toBeVisible();
   await expect(page.getByText("Aisle 12")).toBeVisible();
 });
+
+test("Walmart and Aldi handoffs open the store site and do not claim an order", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:8789");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Aldi",
+            products: [
+              {
+                name: "Whole milk",
+                availability: "Shown on Instacart",
+                price: null,
+                currency: "USD",
+                url: "https://www.instacart.com/store/recipes/396179?retailer_key=aldi",
+              },
+            ],
+            notes: [{ text: "Instacart does not return Aldi prices." }],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("Price unavailable")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View at retailer" }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.instacart.com/store/recipes/396179?retailer_key=aldi",
+  );
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Walmart",
+            order_placed: false,
+            handoff_url:
+              "https://affil.walmart.com/cart/addToCart?items=111%7C2",
+            message:
+              "This is a Walmart affiliate add-to-cart link. No order was placed.",
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("Cart updated — no order placed")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review the cart and check out yourself" }),
+  ).toHaveAttribute(
+    "href",
+    "https://affil.walmart.com/cart/addToCart?items=111%7C2",
+  );
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Walmart",
+            order_placed: false,
+            handoff_url: "http://affil.walmart.com/cart/addToCart?items=111",
+            message: "No order was placed.",
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(
+    page.getByRole("link", { name: "Review the cart and check out yourself" }),
+  ).toHaveCount(0);
+});

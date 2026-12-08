@@ -36,19 +36,128 @@ export const product = z
     in_stock: z.boolean().optional(),
   })
   .strict();
-const usGrocer = z.enum(["kroger"]).default("kroger");
+const usGrocer = z.enum(["kroger", "walmart", "aldi"]).default("kroger");
 const krogerChain = z
   .string()
   .trim()
   .min(1)
   .max(40)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9 '&./-]*$/)
-  .default("Ralphs");
-const storeLocationId = z.string().regex(/^[A-Za-z0-9]{8}$/);
+  .regex(/^[A-Za-z0-9][A-Za-z0-9 '&./-]*$/);
+const usZip = z.string().regex(/^\d{5}(-\d{4})?$/);
 const storeList = z
   .array(z.union([z.string().trim().min(1).max(200), item]))
   .min(1)
   .max(10);
+const cartLine = z
+  .object({
+    upc: z
+      .string()
+      .regex(/^\d{8,14}$/)
+      .optional(),
+    item_id: z
+      .string()
+      .regex(/^\d{3,12}$/)
+      .optional(),
+    quantity: z.number().int().positive().max(99),
+    name: z.string().trim().min(1).max(200).optional(),
+    unit: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+
+function grocerIssues(
+  value: {
+    grocer?: "kroger" | "walmart" | "aldi";
+    chain?: string;
+    location_id?: string;
+    zip?: string;
+    items?: z.infer<typeof cartLine>[];
+  },
+  ctx: z.RefinementCtx,
+  kind: "find" | "search" | "match" | "cart",
+) {
+  const grocer = value.grocer ?? "kroger";
+  if (grocer !== "kroger" && value.chain)
+    ctx.addIssue({
+      code: "custom",
+      path: ["chain"],
+      message:
+        "chain is only used for Kroger banners such as Ralphs. Omit it for Walmart and Aldi.",
+    });
+  if (kind === "find") return;
+  const location = value.location_id ?? "";
+  if (kind !== "cart" || location) {
+    if (
+      grocer === "kroger" &&
+      !/^[A-Za-z0-9]{8}$/.test(location) &&
+      kind !== "cart"
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["location_id"],
+        message:
+          "Kroger location ids are 8 letters or digits from find_stores.",
+      });
+    if (grocer === "walmart" && !/^\d{1,6}$/.test(location))
+      ctx.addIssue({
+        code: "custom",
+        path: ["location_id"],
+        message: "Walmart location_id is the store number from find_stores.",
+      });
+    if (grocer === "aldi" && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/.test(location))
+      ctx.addIssue({
+        code: "custom",
+        path: ["location_id"],
+        message:
+          "Aldi location_id is the Instacart retailer_key from find_stores.",
+      });
+  }
+  if (grocer === "walmart" && !value.zip)
+    ctx.addIssue({
+      code: "custom",
+      path: ["zip"],
+      message:
+        "Walmart product lookup needs the shopper's ZIP. Without it, Walmart uses a default of 95054.",
+    });
+  if (grocer === "kroger" && value.zip)
+    ctx.addIssue({
+      code: "custom",
+      path: ["zip"],
+      message: "Kroger prices come from location_id. Omit zip.",
+    });
+  if (
+    (grocer === "walmart" || grocer === "aldi") &&
+    kind === "cart" &&
+    !location
+  )
+    ctx.addIssue({
+      code: "custom",
+      path: ["location_id"],
+      message:
+        "Pass the location_id from find_stores. Sally does not keep a selected store.",
+    });
+  if (kind !== "cart" || !value.items) return;
+  for (const [index, line] of value.items.entries()) {
+    if (grocer === "kroger" && !line.upc)
+      ctx.addIssue({
+        code: "custom",
+        path: ["items", index, "upc"],
+        message: "Kroger cart items need a UPC.",
+      });
+    if (grocer === "walmart" && !line.item_id)
+      ctx.addIssue({
+        code: "custom",
+        path: ["items", index, "item_id"],
+        message: "Walmart cart handoff needs the Walmart item id.",
+      });
+    if (grocer === "aldi" && !line.name)
+      ctx.addIssue({
+        code: "custom",
+        path: ["items", index, "name"],
+        message:
+          "Aldi cart handoff needs the product name Instacart should match.",
+      });
+  }
+}
 export const toolInputs = {
   match_products: z
     .object({
@@ -102,51 +211,48 @@ export const toolInputs = {
   basket_link: z.object({ list, retailer }).strict(),
   find_stores: z
     .object({
-      zip: z.string().regex(/^\d{5}(-\d{4})?$/),
-      chain: krogerChain,
+      zip: usZip,
+      chain: krogerChain.optional(),
       grocer: usGrocer,
       limit: z.number().int().min(1).max(20).default(5),
       radius_miles: z.number().int().min(1).max(100).default(10),
     })
-    .strict(),
+    .strict()
+    .superRefine((value, ctx) => grocerIssues(value, ctx, "find")),
   search_products: z
     .object({
-      location_id: storeLocationId,
+      location_id: z.string().trim().min(1).max(80),
       term: z.string().trim().min(3).max(80),
-      chain: krogerChain,
+      chain: krogerChain.optional(),
       grocer: usGrocer,
+      zip: usZip.optional(),
       limit: z.number().int().min(1).max(10).default(5),
     })
-    .strict(),
+    .strict()
+    .superRefine((value, ctx) => grocerIssues(value, ctx, "search")),
   match_store_list: z
     .object({
-      location_id: storeLocationId,
+      location_id: z.string().trim().min(1).max(80),
       list: storeList,
-      chain: krogerChain,
+      chain: krogerChain.optional(),
       grocer: usGrocer,
+      zip: usZip.optional(),
     })
-    .strict(),
+    .strict()
+    .superRefine((value, ctx) => grocerIssues(value, ctx, "match")),
   connect_store: z.object({ grocer: usGrocer }).strict(),
   disconnect_store: z.object({ grocer: usGrocer }).strict(),
   add_to_cart: z
     .object({
       grocer: usGrocer,
-      chain: krogerChain,
-      modality: z.enum(["PICKUP", "DELIVERY", "SHIP"]).default("PICKUP"),
-      items: z
-        .array(
-          z
-            .object({
-              upc: z.string().regex(/^\d{8,14}$/),
-              quantity: z.number().int().positive().max(99),
-              name: z.string().trim().min(1).max(200).optional(),
-            })
-            .strict(),
-        )
-        .min(1)
-        .max(10),
+      chain: krogerChain.optional(),
+      modality: z.enum(["PICKUP", "DELIVERY", "SHIP"]).optional(),
+      location_id: z.string().trim().min(1).max(80).optional(),
+      zip: usZip.optional(),
+      items: z.array(cartLine).min(1).max(10),
     })
-    .strict(),
+    .strict()
+    .superRefine((value, ctx) => grocerIssues(value, ctx, "cart")),
 };
 export const note = z.object({
   style: z.literal("amber"),

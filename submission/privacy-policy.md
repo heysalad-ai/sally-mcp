@@ -26,6 +26,8 @@ Browser-bound consent and sign-in transactions expire after ten minutes. Codes a
 
 Cloudflare hosts the MCP Worker, OAuth KV and D1. Sally’s API processes shopping and recipe data and uses OpenAI for the matching and recipe services. ChatGPT or Codex also handles the conversation under its own terms and settings. Retailer content and product images may be requested from retailer domains when you view or follow product links. Sally does not claim to be affiliated with the supported retailers.
 
+US store tools send the ZIP, selected store id and product names or codes you ask Sally to shop to that retailer's official API: Kroger, Walmart's affiliate API, or Instacart for US Aldi. Sally does not receive retailer passwords or payment details for those tools. A Walmart or Instacart result can be a link you open yourself. Opening it does not place an order. A Kroger cart connection stores an encrypted refresh token until you disconnect it. Walmart and Instacart customer sessions are not stored.
+
 Inputs are used to fulfill requests, authenticate access, enforce quotas, diagnose failures and maintain service reliability. Sally does not require payment information for these tools. Any additional use, retention or transfer details must be reconciled with the production service configuration and HeySalad Inc.’s approved policy before publication.
 
 ## Your controls

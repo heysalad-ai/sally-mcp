@@ -295,8 +295,9 @@ const boundary = (chain: string) => ({
   chain,
   checkout: false as const,
   payment: false as const,
+  selected_store_locked: false as const,
   handoff_url: storefrontFor(chain),
-  disclaimer: `Prices, aisles and stock are Kroger API observations for this store, not a placed order. ${checkoutNote(chain)}`,
+  disclaimer: `Prices, aisles and stock are Kroger API observations for this store, not a placed order. ${checkoutNote(chain)} Pass another location id to shop a different store. Sally does not save the selected store.`,
 });
 
 export async function findKrogerStores(env: Env, query: FindStoresQuery) {

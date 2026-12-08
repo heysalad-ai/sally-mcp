@@ -49,18 +49,18 @@ For plugin packaging, `plugin/` contains the portable `plugin.json`, `mcp.json`,
 
 ## Tools
 
-| Tool               | Input                                                     | Result                                                                                                       | Access            |
-| ------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------- |
-| `match_products`   | `list`, `retailer`, `candidates` grouped by `item_index`  | Best accepted candidate by API confidence, price as tie-break, size and amber notes; null when none accepted | Anonymous / OAuth |
-| `explain_match`    | `item`, `product`                                         | API verdict, model, explanation, shadow status                                                               | OAuth             |
-| `recipe_to_list`   | `recipe_text`, `servings`                                 | Normalised items; amber scaling note                                                                         | OAuth             |
-| `basket_link`      | `list`, `retailer`                                        | Retailer URL, copyable list, manual extension instructions                                                   | OAuth             |
-| `find_stores`      | `zip`, optional `chain` (default Ralphs), `grocer`        | Nearby Kroger-family stores from the Locations API                                                           | OAuth             |
-| `search_products`  | `location_id`, `term`, optional `chain`                   | Price, size, aisle and stock when the Products API returns them                                              | OAuth             |
-| `match_store_list` | `location_id`, `list`, optional `chain`                   | Catalogue matches for a shopping list or recipe ingredients                                                  | OAuth             |
-| `connect_store`    | optional `grocer`                                         | Kroger authorization URL for `cart.basic:write`                                                              | OAuth             |
-| `add_to_cart`      | `items` (`upc`, `quantity`), optional `chain`, `modality` | Cart update only. No order is placed                                                                         | OAuth + Kroger    |
-| `disconnect_store` | optional `grocer`                                         | Forgets the saved Kroger cart connection                                                                     | OAuth             |
+| Tool               | Input                                                                           | Result                                                                                                                              | Access            |
+| ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `match_products`   | `list`, `retailer`, `candidates` grouped by `item_index`                        | Best accepted candidate by API confidence, price as tie-break, size and amber notes; null when none accepted                        | Anonymous / OAuth |
+| `explain_match`    | `item`, `product`                                                               | API verdict, model, explanation, shadow status                                                                                      | OAuth             |
+| `recipe_to_list`   | `recipe_text`, `servings`                                                       | Normalised items; amber scaling note                                                                                                | OAuth             |
+| `basket_link`      | `list`, `retailer`                                                              | Retailer URL, copyable list, manual extension instructions                                                                          | OAuth             |
+| `find_stores`      | `zip`, optional `grocer` (`kroger`, `walmart`, `aldi`), optional Kroger `chain` | Nearby stores. Kroger defaults to Ralphs. Walmart does not report delivery. Aldi is an Instacart retailer hit, not a street address | OAuth             |
+| `search_products`  | `location_id`, `term`, Walmart `zip`                                            | Kroger price, size, aisle and stock. Walmart ZIP price from the affiliate lookup. Aldi link with price null                         | OAuth             |
+| `match_store_list` | `location_id`, `list`, Walmart `zip`                                            | Catalogue ranking, or an Instacart page for Aldi                                                                                    | OAuth             |
+| `connect_store`    | optional `grocer`                                                               | Kroger authorization URL. Walmart and Aldi do not connect a customer account                                                        | OAuth             |
+| `add_to_cart`      | Kroger `upc`, Walmart `item_id`, or Aldi `name`                                 | Kroger cart write, or a Walmart/Instacart handoff link. No order is placed                                                          | OAuth             |
+| `disconnect_store` | optional `grocer`                                                               | Forgets a saved Kroger connection. Walmart and Aldi have no saved customer session                                                  | OAuth             |
 
 UK retailers for `match_products` and `basket_link`: `ocado`, `waitrose`, `tesco`, `asda`. Lists have at most 40 items. A matching call accepts candidates for at most ten items, up to three per item. Batch long lists. Candidate product URLs must belong to the retailer. Confidence is the matching API’s value or `null`, never invented. Price and image data remain caller-supplied observations.
 
@@ -91,7 +91,7 @@ Example input shape (illustrative test data, not a current price quote):
 
 ## Shop at Ralphs and other Kroger banners
 
-Sally uses the [Kroger developer API](https://developer.kroger.com) for US stores. Ralphs is the default chain. The same tools work for other Kroger-family banners by passing `chain`, for example `Kroger`, `Fred Meyer`, `King Soopers` or `Harris Teeter`. Product and store data comes from the Locations and Products APIs. Sally does not scrape ralphs.com. Another US grocer can be added later as a new adapter next to `src/grocers/kroger` without changing the tool names.
+Sally uses the [Kroger developer API](https://developer.kroger.com) for Kroger-family stores. Ralphs is the default chain. The same tools work for other Kroger-family banners by passing `chain`, for example `Kroger`, `Fred Meyer`, `King Soopers` or `Harris Teeter`. Product and store data comes from the Locations and Products APIs. Sally does not scrape ralphs.com. Walmart and US Aldi use the adapters next to `src/grocers/kroger`. The customer can change store on every call by passing a different `location_id`. Sally does not save a selected store.
 
 Kroger cannot place or pay for an order. `add_to_cart` only updates the signed-in customer's cart after that customer approves `cart.basic:write`. Checkout and payment happen on the banner site or in its app. For Ralphs, that is [ralphs.com](https://www.ralphs.com).
 
@@ -103,6 +103,41 @@ Kroger cannot place or pay for an order. `add_to_cart` only updates the signed-i
 4. Start Sally with `npm run dev`. Sign in to Sally, then ask it to find Ralphs stores for a US ZIP, search or match a short list at the chosen `location_id`, and connect the store. Open the Sally confirmation link, confirm the same Sally email, approve cart access on Kroger, then ask Sally to add the reviewed UPCs. Check out on the banner site from `handoff_url`. For Ralphs, that is ralphs.com or the Ralphs app.
 
 `connect_store` returns a Sally confirmation link for the signed-in account. After that account is confirmed, Sally sends the browser to Kroger. The callback stores the Kroger refresh token encrypted in OAuth KV. `disconnect_store` deletes it. Catalogue calls use the app's client-credentials token and the `product.compact` scope. They do not use the customer's password.
+
+## Shop at Walmart
+
+Walmart's customer cart is not available as a public write API for this app. Sally uses the [Walmart Affiliate Marketing API](https://walmart.io/apidocs/affiliates/affiliate-marketing-api) on `developer.api.walmart.com`:
+
+- `find_stores` calls `GET /v2/stores?zip=`. The response is the nearest stores. It has no delivery or pickup flag, and it does not take the requested radius.
+- `search_products` calls `GET /v2/search`, then `GET /v2/items?ids=&zipCode=`. Product Lookup documents that price and availability depend on `zipCode`, and that omitting it uses Walmart's default ZIP 95054. `storeId` needs a separate Walmart business approval, so Sally does not send it. Prices are ZIP observations, not a quote for the selected store and not a grocery-delivery promise.
+- `add_to_cart` checks those item ids, then returns `https://affil.walmart.com/cart/addToCart?items={itemId}|{quantity},...`. That is the affiliate add-to-cart link. The customer opens it, chooses delivery or pickup, and checks out on walmart.com. Sally does not place the order.
+
+Calls are signed with the app's RSA private key: `WM_CONSUMER.ID`, `WM_CONSUMER.INTIMESTAMP`, `WM_SEC.KEY_VERSION` and `WM_SEC.AUTH_SIGNATURE`. The signed string is the consumer id, timestamp and key version, each followed by a newline. The private key stays in Worker secrets.
+
+### Register Walmart and try it
+
+1. Join the [Walmart Affiliate Program](https://affiliates.walmart.com/) through Impact and copy the publisher id into `WALMART_PUBLISHER_ID`.
+2. Create an application at [walmart.io](https://walmart.io/) for the Affiliate API. Generate an RSA key locally, upload only the public key, and copy the consumer id and key version into `WALMART_CONSUMER_ID` and `WALMART_KEY_VERSION`.
+3. Put the matching private key in `WALMART_PRIVATE_KEY` as a PKCS#1 or PKCS#8 PEM. Newlines may be written as `\n`. Do not commit it.
+4. Ask Sally for Walmart stores by ZIP, search with that store number and the same ZIP, then add reviewed item ids. Open `handoff_url` and check out there.
+
+## Shop at US Aldi through Instacart
+
+US Aldi does not publish a product or cart API for this app. Its delivery partner is Instacart. Sally uses the [Instacart Developer Platform](https://docs.instacart.com/developer_platform_api), not Instacart Connect and not an Aldi website.
+
+- `find_stores` calls `GET /idp/v1/retailers?postal_code=&country_code=US` and keeps retailers whose name is Aldi. The id is `retailer_key`, which Instacart defines as the retailer organization, not a street address. If Aldi is absent, Instacart is not offering Aldi near that ZIP. The call does not return a delivery-slot flag.
+- Instacart's platform does not return partner prices. `search_products` and `match_store_list` create a shoppable page and leave price null.
+- The page is `POST /idp/v1/products/recipe`. Instacart's recipe tutorial is the documented way to set a preferred retailer: when the link is `https://www.instacart.com/store/recipes/{id}`, Sally adds `retailer_key`. The shopper can still change store. A shopping-list URL that is not a recipe page is returned without that parameter, because the platform FAQ says a merchant cannot otherwise be forced.
+- `add_to_cart` returns that link. It does not call a cart API and does not place an order. Checkout and payment happen on Instacart. The default modality for this handoff is `DELIVERY`, and the customer still chooses delivery or pickup on the page.
+- The development host is `https://connect.dev.instacart.tools`. `INSTACART_API_BASE` may be set to `https://connect.instacart.com` only with a production key, for HeySalad Inc., after Peter approves that use. This change does not deploy.
+
+Instacart documents that Get nearby retailers can require its own API key. If store search and shopping links use different keys, use the retailers key in `INSTACART_API_KEY` first and ask Instacart for one key that can call both.
+
+### Register Instacart and try it
+
+1. Create an Instacart Developer Platform account for HeySalad Inc. and a development API key. Request access to nearby retailers as well as recipe or shopping-list links.
+2. Put the key in `INSTACART_API_KEY`. Leave `INSTACART_API_BASE` unset to use the development host.
+3. Ask Sally whether Aldi is near a Los Angeles ZIP, then match a short list at the returned `retailer_key`. Open the link, confirm Aldi can be selected, and stop before paying.
 
 ## Demo: plan my week’s shop for 4 at Ocado
 
