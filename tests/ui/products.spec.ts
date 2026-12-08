@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { KROGER_STOREFRONTS } from "../../src/grocers/kroger/chains";
 test("verified retailer image hosts load without becoming product-link destinations", async ({
   page,
 }) => {
@@ -275,4 +276,172 @@ test("recipe view distinguishes confirmed and unknown serving counts", async ({
     page.getByText("Shopping list for 4 servings", { exact: true }),
   ).toHaveCount(0);
   await expect(page.getByText(/Check: Sally has not confirmed/)).toBeVisible();
+});
+
+test("Ralphs catalogue cards show dollars, aisle and an unordered cart handoff", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:8789");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            store_matches: [
+              {
+                item: "milk",
+                product: {
+                  name: "Kroger 2% Reduced Fat Milk",
+                  pack_size: "1 gal",
+                  aisle: "Aisle 35, bay 13, shelf 2",
+                  availability: "HIGH",
+                  price: 1.59,
+                  currency: "USD",
+                  url: "https://www.ralphs.com/p/kroger-2-reduced-fat-milk/0001111041700",
+                },
+                notes: [{ text: "Confirm the pack covers the quantity." }],
+              },
+            ],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("$1.59", { exact: true })).toBeVisible();
+  await expect(page.getByText("Aisle 35, bay 13, shelf 2")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View at retailer" }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.ralphs.com/p/kroger-2-reduced-fat-milk/0001111041700",
+  );
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            order_placed: false,
+            handoff_url: "https://www.ralphs.com",
+            message:
+              "Kroger accepted these items into the cart. No order was placed and nothing was paid.",
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("Cart updated — no order placed")).toBeVisible();
+  await expect(page.getByText(/No order was placed/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review the cart and check out yourself" }),
+  ).toHaveAttribute("href", "https://www.ralphs.com/");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            products: [],
+            notes: [],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(
+    page.getByText("No products matched this search."),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            products: [
+              {
+                name: "Whole milk",
+                pack_size: "1 gal",
+                aisle: "Aisle 12",
+                availability: "HIGH",
+                price: 3.49,
+                currency: "USD",
+                url: "https://www.ralphs.com/p/whole-milk/0001111040101",
+              },
+            ],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("$3.49", { exact: true })).toBeVisible();
+  await expect(page.getByText("Aisle 12")).toBeVisible();
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            authorization_url:
+              "http://localhost:8787/connect/kroger/start?state=11111111-1111-4111-8111-111111111111",
+            connected: false,
+            instructions: ["Confirm this Sally account."],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(
+    page.getByRole("link", { name: "Continue to Kroger" }),
+  ).toHaveAttribute(
+    "href",
+    "http://localhost:8787/connect/kroger/start?state=11111111-1111-4111-8111-111111111111",
+  );
+});
+
+test("each Kroger banner keeps its own product link", async ({ page }) => {
+  const sites = [...new Set(Object.values(KROGER_STOREFRONTS))];
+  await page.goto("http://127.0.0.1:8789");
+  await page.evaluate((sites) => {
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            products: sites.map((site) => ({
+              name: site,
+              pack_size: "1",
+              availability: "TEMPORARILY_OUT_OF_STOCK",
+              price: 1,
+              currency: "USD",
+              url: `${site}/p/item/0001111041700`,
+            })),
+          },
+        },
+      },
+      "*",
+    );
+  }, sites);
+  for (const site of sites)
+    await expect(
+      page.locator(`a[href="${site}/p/item/0001111041700"]`),
+    ).toHaveCount(1);
+  await expect(
+    page.getByText("Temporarily out of stock").first(),
+  ).toBeVisible();
 });

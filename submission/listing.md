@@ -21,7 +21,7 @@ Status: staging review pack. **Do not submit yet. Peter submits.**
 
 ## Model-facing behavior
 
-Tool descriptions and schemas are served by MCP discovery. The plugin skill is `plugin/skills/sally/SKILL.md`. Sally accepts candidate products; she does not perform retailer catalogue search. `basket_link` prepares instructions only. No tool modifies a basket, checks out, orders groceries, or pays.
+Tool descriptions and schemas are served by MCP discovery. The plugin skill is `plugin/skills/sally/SKILL.md`. For Ocado, Waitrose, Tesco and Asda, Sally accepts candidate products and does not search those catalogues. `basket_link` prepares instructions only. For Ralphs and other Kroger-family stores, Sally can search the Kroger Products API and add reviewed items to a connected customer's cart. No tool checks out, places an order, or pays.
 
 ## Review scenarios
 

@@ -13,6 +13,10 @@ export interface Env {
   SALLY_ANONYMOUS_TOKEN?: string;
   USAGE_HMAC_KEY: string;
   NANO_SHADOW_TOKEN?: string;
+  KROGER_CLIENT_ID?: string;
+  KROGER_CLIENT_SECRET?: string;
+  KROGER_REDIRECT_URI?: string;
+  KROGER_API_BASE?: string;
 }
 export interface Identity {
   userId: string;
@@ -20,4 +24,13 @@ export interface Identity {
   scopes: string[];
 }
 export type ToolName =
-  "match_products" | "explain_match" | "recipe_to_list" | "basket_link";
+  | "match_products"
+  | "explain_match"
+  | "recipe_to_list"
+  | "basket_link"
+  | "find_stores"
+  | "search_products"
+  | "match_store_list"
+  | "connect_store"
+  | "add_to_cart"
+  | "disconnect_store";

@@ -13,15 +13,21 @@ assert.match(icon.headers.get("content-type") ?? "", /image\/svg\+xml/);
 assert.match(await icon.text(), /#ed4c4c/);
 const tools = await client.listTools();
 assert.deepEqual(tools.tools.map((t) => t.name).sort(), [
+  "add_to_cart",
   "basket_link",
+  "connect_store",
+  "disconnect_store",
   "explain_match",
+  "find_stores",
   "match_products",
+  "match_store_list",
   "recipe_to_list",
+  "search_products",
 ]);
 const resources = await client.listResources();
-assert.equal(resources.resources[0].uri, "ui://sally/products-v2.html");
+assert.equal(resources.resources[0].uri, "ui://sally/products-v3.html");
 const widget = await client.readResource({
-  uri: "ui://sally/products-v2.html",
+  uri: "ui://sally/products-v3.html",
 });
 assert.match(
   String("text" in widget.contents[0] ? widget.contents[0].text : ""),

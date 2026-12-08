@@ -4,6 +4,10 @@ import { authorize } from "./auth";
 import { canonicalProxyRequest } from "./proxy";
 import { upstream } from "./upstream";
 import { z } from "zod";
+import {
+  handleKrogerCallback,
+  isKrogerBrowserRequest,
+} from "./grocers/kroger/oauth";
 import { handleMcp } from "./server";
 import { HEYSALAD_MARK_SVG } from "./brand";
 const origins = new Set([
@@ -52,7 +56,13 @@ export default {
     req = canonical;
     const url = new URL(req.url);
     const origin = req.headers.get("Origin");
-    if (origin && !origins.has(origin) && origin !== env.PUBLIC_ORIGIN)
+    const krogerRoute = isKrogerBrowserRequest(env, url);
+    if (
+      !krogerRoute &&
+      origin &&
+      !origins.has(origin) &&
+      origin !== env.PUBLIC_ORIGIN
+    )
       return new Response("Origin not allowed", { status: 403 });
     if (req.method === "OPTIONS")
       return new Response(null, {
@@ -68,7 +78,11 @@ export default {
       });
     let response: Response;
     try {
-      if (url.pathname === "/brand/heysalad.svg")
+      if (krogerRoute)
+        response =
+          (await handleKrogerCallback(req, env)) ??
+          new Response("Not found", { status: 404 });
+      else if (url.pathname === "/brand/heysalad.svg")
         response = new Response(HEYSALAD_MARK_SVG, {
           headers: {
             "Content-Type": "image/svg+xml; charset=utf-8",

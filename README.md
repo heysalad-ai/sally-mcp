@@ -49,14 +49,20 @@ For plugin packaging, `plugin/` contains the portable `plugin.json`, `mcp.json`,
 
 ## Tools
 
-| Tool             | Input                                                    | Result                                                                                                       | Access            |
-| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------- |
-| `match_products` | `list`, `retailer`, `candidates` grouped by `item_index` | Best accepted candidate by API confidence, price as tie-break, size and amber notes; null when none accepted | Anonymous / OAuth |
-| `explain_match`  | `item`, `product`                                        | API verdict, model, explanation, shadow status                                                               | OAuth             |
-| `recipe_to_list` | `recipe_text`, `servings`                                | Normalised items; amber scaling note                                                                         | OAuth             |
-| `basket_link`    | `list`, `retailer`                                       | Retailer URL, copyable list, manual extension instructions                                                   | OAuth             |
+| Tool               | Input                                                     | Result                                                                                                       | Access            |
+| ------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `match_products`   | `list`, `retailer`, `candidates` grouped by `item_index`  | Best accepted candidate by API confidence, price as tie-break, size and amber notes; null when none accepted | Anonymous / OAuth |
+| `explain_match`    | `item`, `product`                                         | API verdict, model, explanation, shadow status                                                               | OAuth             |
+| `recipe_to_list`   | `recipe_text`, `servings`                                 | Normalised items; amber scaling note                                                                         | OAuth             |
+| `basket_link`      | `list`, `retailer`                                        | Retailer URL, copyable list, manual extension instructions                                                   | OAuth             |
+| `find_stores`      | `zip`, optional `chain` (default Ralphs), `grocer`        | Nearby Kroger-family stores from the Locations API                                                           | OAuth             |
+| `search_products`  | `location_id`, `term`, optional `chain`                   | Price, size, aisle and stock when the Products API returns them                                              | OAuth             |
+| `match_store_list` | `location_id`, `list`, optional `chain`                   | Catalogue matches for a shopping list or recipe ingredients                                                  | OAuth             |
+| `connect_store`    | optional `grocer`                                         | Kroger authorization URL for `cart.basic:write`                                                              | OAuth             |
+| `add_to_cart`      | `items` (`upc`, `quantity`), optional `chain`, `modality` | Cart update only. No order is placed                                                                         | OAuth + Kroger    |
+| `disconnect_store` | optional `grocer`                                         | Forgets the saved Kroger cart connection                                                                     | OAuth             |
 
-Retailers: `ocado`, `waitrose`, `tesco`, `asda`. Lists have at most 40 items. A matching call accepts candidates for at most ten items, up to three per item. Batch long lists. Candidate product URLs must belong to the retailer. Confidence is the matching API’s value or `null`, never invented. Price and image data remain caller-supplied observations.
+UK retailers for `match_products` and `basket_link`: `ocado`, `waitrose`, `tesco`, `asda`. Lists have at most 40 items. A matching call accepts candidates for at most ten items, up to three per item. Batch long lists. Candidate product URLs must belong to the retailer. Confidence is the matching API’s value or `null`, never invented. Price and image data remain caller-supplied observations.
 
 Example input shape (illustrative test data, not a current price quote):
 
@@ -82,6 +88,21 @@ Example input shape (illustrative test data, not a current price quote):
   ]
 }
 ```
+
+## Shop at Ralphs and other Kroger banners
+
+Sally uses the [Kroger developer API](https://developer.kroger.com) for US stores. Ralphs is the default chain. The same tools work for other Kroger-family banners by passing `chain`, for example `Kroger`, `Fred Meyer`, `King Soopers` or `Harris Teeter`. Product and store data comes from the Locations and Products APIs. Sally does not scrape ralphs.com. Another US grocer can be added later as a new adapter next to `src/grocers/kroger` without changing the tool names.
+
+Kroger cannot place or pay for an order. `add_to_cart` only updates the signed-in customer's cart after that customer approves `cart.basic:write`. Checkout and payment happen on the banner site or in its app. For Ralphs, that is [ralphs.com](https://www.ralphs.com).
+
+### Register a Kroger app and try it
+
+1. Create a developer account at https://developer.kroger.com and register an application. Enable the Locations, Products and Cart APIs. Catalogue calls use the client-credentials scope `product.compact`. Cart updates use the authorization-code scope `cart.basic:write`.
+2. Set the app's redirect URI to the same value you will put in `KROGER_REDIRECT_URI`. For local Sally that is `http://localhost:8787/connect/kroger/callback`.
+3. Run the existing local setup first (`node scripts/configure-staging.mjs local`) so `.dev.vars` already contains `USAGE_HMAC_KEY` and the guest token. Then add `KROGER_CLIENT_ID`, `KROGER_CLIENT_SECRET` and `KROGER_REDIRECT_URI` from `.env.example` to that file. Do not replace `.dev.vars` with `.env.example`, and do not commit the values. Wrangler reads `.dev.vars`. On a deployed Worker, set those three as secrets instead of putting them in `wrangler.jsonc`. This change does not deploy anything.
+4. Start Sally with `npm run dev`. Sign in to Sally, then ask it to find Ralphs stores for a US ZIP, search or match a short list at the chosen `location_id`, and connect the store. Open the Sally confirmation link, confirm the same Sally email, approve cart access on Kroger, then ask Sally to add the reviewed UPCs. Check out on the banner site from `handoff_url`. For Ralphs, that is ralphs.com or the Ralphs app.
+
+`connect_store` returns a Sally confirmation link for the signed-in account. After that account is confirmed, Sally sends the browser to Kroger. The callback stores the Kroger refresh token encrypted in OAuth KV. `disconnect_store` deletes it. Catalogue calls use the app's client-credentials token and the `product.compact` scope. They do not use the customer's password.
 
 ## Demo: plan my week’s shop for 4 at Ocado
 

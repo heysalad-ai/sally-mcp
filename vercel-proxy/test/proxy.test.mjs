@@ -82,6 +82,19 @@ test("preserves POST body, cookies, OAuth redirect and multiple Set-Cookie field
   assert.equal(response.headers.has("content-encoding"), false);
   assert.equal(response.headers.has("content-length"), false);
 });
+test("forwards the Kroger confirmation and callback routes", async () => {
+  for (const path of ["/connect/kroger/start", "/connect/kroger/callback"]) {
+    const response = await proxyRequest(
+      new Request("https://mcp.example" + path),
+      config,
+      async (url) => {
+        assert.equal(url.pathname, path);
+        return new Response("ok");
+      },
+    );
+    assert.equal(response.status, 200);
+  }
+});
 test("rejects unknown paths and missing configuration without network requests", async () => {
   const fail = () => {
     throw Error("must not fetch");

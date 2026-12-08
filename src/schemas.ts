@@ -36,6 +36,20 @@ export const product = z
     in_stock: z.boolean().optional(),
   })
   .strict();
+const usGrocer = z.enum(["kroger"]).default("kroger");
+const krogerChainName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9 '&./-]*$/);
+const krogerChain = krogerChainName.default("Ralphs");
+const krogerChainOptional = krogerChainName.optional();
+const storeLocationId = z.string().regex(/^[A-Za-z0-9]{8}$/);
+const storeList = z
+  .array(z.union([z.string().trim().min(1).max(200), item]))
+  .min(1)
+  .max(10);
 export const toolInputs = {
   match_products: z
     .object({
@@ -87,6 +101,53 @@ export const toolInputs = {
     })
     .strict(),
   basket_link: z.object({ list, retailer }).strict(),
+  find_stores: z
+    .object({
+      zip: z.string().regex(/^\d{5}(-\d{4})?$/),
+      chain: krogerChain,
+      grocer: usGrocer,
+      limit: z.number().int().min(1).max(20).default(5),
+      radius_miles: z.number().int().min(1).max(100).default(10),
+    })
+    .strict(),
+  search_products: z
+    .object({
+      location_id: storeLocationId,
+      term: z.string().trim().min(3).max(80),
+      chain: krogerChainOptional,
+      grocer: usGrocer,
+      limit: z.number().int().min(1).max(10).default(5),
+    })
+    .strict(),
+  match_store_list: z
+    .object({
+      location_id: storeLocationId,
+      list: storeList,
+      chain: krogerChainOptional,
+      grocer: usGrocer,
+    })
+    .strict(),
+  connect_store: z.object({ grocer: usGrocer }).strict(),
+  disconnect_store: z.object({ grocer: usGrocer }).strict(),
+  add_to_cart: z
+    .object({
+      grocer: usGrocer,
+      chain: krogerChain,
+      modality: z.enum(["PICKUP", "DELIVERY", "SHIP"]).default("PICKUP"),
+      items: z
+        .array(
+          z
+            .object({
+              upc: z.string().regex(/^\d{8,14}$/),
+              quantity: z.number().int().positive().max(99),
+              name: z.string().trim().min(1).max(200).optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(10),
+    })
+    .strict(),
 };
 export const note = z.object({
   style: z.literal("amber"),
