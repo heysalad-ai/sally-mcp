@@ -341,4 +341,50 @@ test("Ralphs catalogue cards show dollars, aisle and an unordered cart handoff",
   await expect(
     page.getByRole("link", { name: "Review the cart and check out yourself" }),
   ).toHaveAttribute("href", "https://www.ralphs.com/");
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            products: [],
+            notes: [],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(
+    page.getByText("No products matched this search."),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          structuredContent: {
+            chain: "Ralphs",
+            products: [
+              {
+                name: "Whole milk",
+                pack_size: "1 gal",
+                aisle: "Aisle 12",
+                availability: "HIGH",
+                price: 3.49,
+                currency: "USD",
+                url: "https://www.ralphs.com/p/whole-milk/0001111040101",
+              },
+            ],
+          },
+        },
+      },
+      "*",
+    ),
+  );
+  await expect(page.getByText("$3.49", { exact: true })).toBeVisible();
+  await expect(page.getByText("Aisle 12")).toBeVisible();
 });

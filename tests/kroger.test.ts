@@ -113,6 +113,22 @@ beforeEach(() => {
   fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input.toString());
     expect(url.hostname).not.toBe("www.ralphs.com");
+    if (url.origin === "https://sally.example") {
+      if (url.pathname.endsWith("/send-email-otp"))
+        return Response.json({ success: true });
+      if (url.pathname.endsWith("/verify-email-otp")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          email?: string;
+        };
+        return Response.json({
+          token: "s".repeat(24),
+          user: {
+            id:
+              body.email === "other@example.com" ? "other-user" : "sally-user",
+          },
+        });
+      }
+    }
     if (url.pathname.endsWith("/connect/oauth2/token")) {
       const body = String(init?.body ?? "");
       const header = new Headers(init?.headers).get("Authorization") ?? "";
@@ -168,6 +184,57 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetcher);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+function cookieHeader(response: Response | null): string {
+  const match = (response?.headers.get("Set-Cookie") ?? "").match(
+    /__Host-sally-kroger=([^;]+)/,
+  );
+  if (!match) throw new Error("missing browser cookie");
+  return `__Host-sally-kroger=${match[1]}`;
+}
+
+async function connectAccount(code = "auth-code-1") {
+  const connect = await executeTool("connect_store", {}, env, identity);
+  const start = (connect as { authorization_url: string }).authorization_url;
+  const opened = await handleKrogerCallback(new Request(start), env);
+  const cookie = cookieHeader(opened);
+  const state = new URL(start).searchParams.get("state") ?? "";
+  const headers = {
+    Origin: "http://localhost:8787",
+    Cookie: cookie,
+    "Content-Type": "application/x-www-form-urlencoded",
+  };
+  const email = "shopper@example.com";
+  const emailed = await handleKrogerCallback(
+    new Request(start, {
+      method: "POST",
+      headers,
+      body: new URLSearchParams({ state, email }),
+    }),
+    env,
+  );
+  expect(emailed?.status).toBe(200);
+  const confirmed = await handleKrogerCallback(
+    new Request(start, {
+      method: "POST",
+      headers,
+      body: new URLSearchParams({ state, email, code: "123456" }),
+    }),
+    env,
+  );
+  expect(confirmed?.status).toBe(302);
+  const destination = new URL(confirmed?.headers.get("Location") ?? "");
+  expect(destination.pathname).toBe("/v1/connect/oauth2/authorize");
+  expect(destination.searchParams.get("scope")).toBe("cart.basic:write");
+  const done = await handleKrogerCallback(
+    new Request(
+      `http://localhost:8787/connect/kroger/callback?code=${code}&state=${state}`,
+      { headers: { Cookie: cookie } },
+    ),
+    env,
+  );
+  return { done, cookie, state, start };
+}
 
 function calls() {
   return fetcher.mock.calls.map((call) => ({
@@ -370,21 +437,17 @@ describe("Kroger catalogue", () => {
 });
 
 describe("Kroger cart connection", () => {
-  it("returns an authorization URL with cart.basic:write and no client secret", async () => {
+  it("returns a Sally confirmation link with no client secret", async () => {
     const result = await executeTool("connect_store", {}, env, identity);
     const url = new URL(
       (result as { authorization_url: string }).authorization_url,
     );
     expect(url.origin + url.pathname).toBe(
-      "https://api.kroger.com/v1/connect/oauth2/authorize",
+      "http://localhost:8787/connect/kroger/start",
     );
-    expect(url.searchParams.get("response_type")).toBe("code");
-    expect(url.searchParams.get("scope")).toBe("cart.basic:write");
-    expect(url.searchParams.get("client_id")).toBe("sally-kroger-client");
-    expect(url.searchParams.get("redirect_uri")).toBe(
-      "http://localhost:8787/connect/kroger/callback",
-    );
+    expect(url.searchParams.get("state")).toMatch(/^[0-9a-f-]{36}$/);
     expect(url.search).not.toContain("secret");
+    expect(url.search).not.toContain("client_id");
     expect(result).toMatchObject({
       connected: false,
       checkout: false,
@@ -392,17 +455,8 @@ describe("Kroger cart connection", () => {
     });
   });
 
-  it("exchanges the code, seals the token, and does not echo it", async () => {
-    const connect = await executeTool("connect_store", {}, env, identity);
-    const state = new URL(
-      (connect as { authorization_url: string }).authorization_url,
-    ).searchParams.get("state");
-    const response = await handleKrogerCallback(
-      new Request(
-        `http://localhost:8787/connect/kroger/callback?code=auth-code-1&state=${state}`,
-      ),
-      env,
-    );
+  it("exchanges the code only after the same Sally account confirms", async () => {
+    const { done: response, state } = await connectAccount("auth-code-1");
     expect(response?.status).toBe(200);
     const html = await response?.text();
     expect(html).toContain("Nothing was ordered");
@@ -425,16 +479,8 @@ describe("Kroger cart connection", () => {
   });
 
   it("adds items through the Cart API and reports that no order was placed", async () => {
-    const connect = await executeTool("connect_store", {}, env, identity);
-    const state = new URL(
-      (connect as { authorization_url: string }).authorization_url,
-    ).searchParams.get("state");
-    await handleKrogerCallback(
-      new Request(
-        `http://localhost:8787/connect/kroger/callback?code=auth-code-2&state=${state}`,
-      ),
-      env,
-    );
+    const { done } = await connectAccount("auth-code-2");
+    expect(done?.status).toBe(200);
     fetcher.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
@@ -490,16 +536,7 @@ describe("Kroger cart connection", () => {
   });
 
   it("uses the public add endpoint when cart reads are forbidden", async () => {
-    const connect = await executeTool("connect_store", {}, env, identity);
-    const state = new URL(
-      (connect as { authorization_url: string }).authorization_url,
-    ).searchParams.get("state");
-    await handleKrogerCallback(
-      new Request(
-        `http://localhost:8787/connect/kroger/callback?code=auth-code-3&state=${state}`,
-      ),
-      env,
-    );
+    await connectAccount("auth-code-3");
     fetcher.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
@@ -537,16 +574,7 @@ describe("Kroger cart connection", () => {
   });
 
   it("adds to an existing cart by id", async () => {
-    const connect = await executeTool("connect_store", {}, env, identity);
-    const state = new URL(
-      (connect as { authorization_url: string }).authorization_url,
-    ).searchParams.get("state");
-    await handleKrogerCallback(
-      new Request(
-        `http://localhost:8787/connect/kroger/callback?code=auth-code-4&state=${state}`,
-      ),
-      env,
-    );
+    await connectAccount("auth-code-4");
     fetcher.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input));
@@ -591,16 +619,7 @@ describe("Kroger cart connection", () => {
   });
 
   it("forgets the saved connection without calling Kroger", async () => {
-    const connect = await executeTool("connect_store", {}, env, identity);
-    const state = new URL(
-      (connect as { authorization_url: string }).authorization_url,
-    ).searchParams.get("state");
-    await handleKrogerCallback(
-      new Request(
-        `http://localhost:8787/connect/kroger/callback?code=auth-code-5&state=${state}`,
-      ),
-      env,
-    );
+    await connectAccount("auth-code-5");
     fetcher.mockClear();
     const result = await executeTool("disconnect_store", {}, env, identity);
     expect(result).toMatchObject({
@@ -625,6 +644,211 @@ describe("Kroger cart connection", () => {
     );
     expect(response?.status).toBe(400);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("does not save a Kroger token for a different Sally account", async () => {
+    const connect = await executeTool("connect_store", {}, env, identity);
+    const start = (connect as { authorization_url: string }).authorization_url;
+    const opened = await handleKrogerCallback(new Request(start), env);
+    const cookie = cookieHeader(opened);
+    const state = new URL(start).searchParams.get("state") ?? "";
+    const headers = {
+      Origin: "http://localhost:8787",
+      Cookie: cookie,
+      "Content-Type": "application/x-www-form-urlencoded",
+    };
+    await handleKrogerCallback(
+      new Request(start, {
+        method: "POST",
+        headers,
+        body: new URLSearchParams({ state, email: "other@example.com" }),
+      }),
+      env,
+    );
+    const rejected = await handleKrogerCallback(
+      new Request(start, {
+        method: "POST",
+        headers,
+        body: new URLSearchParams({
+          state,
+          email: "other@example.com",
+          code: "123456",
+        }),
+      }),
+      env,
+    );
+    expect(rejected?.status).toBe(400);
+    expect(await rejected?.text()).toContain("different Sally account");
+    expect(
+      fetcher.mock.calls.some((call) =>
+        String(call[0]).includes("/connect/oauth2/token"),
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses the Kroger callback without the confirmation browser", async () => {
+    const connect = await executeTool("connect_store", {}, env, identity);
+    const start = (connect as { authorization_url: string }).authorization_url;
+    const state = new URL(start).searchParams.get("state") ?? "";
+    const response = await handleKrogerCallback(
+      new Request(
+        `http://localhost:8787/connect/kroger/callback?code=auth-code-open&state=${state}`,
+      ),
+      env,
+    );
+    expect(response?.status).toBe(400);
+    expect(
+      fetcher.mock.calls.some((call) =>
+        String(call[0]).includes("/connect/oauth2/token"),
+      ),
+    ).toBe(false);
+  });
+
+  it("retries a catalogue call when the cached client token is rejected", async () => {
+    let productCalls = 0;
+    fetcher.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/connect/oauth2/token"))
+        return Response.json({
+          access_token: "client-token",
+          expires_in: 1800,
+          token_type: "bearer",
+          scope: "product.compact",
+        });
+      if (url.pathname.endsWith("/products")) {
+        productCalls += 1;
+        if (productCalls === 1)
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        return Response.json({ data: [milk] });
+      }
+      return Response.json({ error: "unexpected" }, { status: 500 });
+    });
+    const result = await executeTool(
+      "search_products",
+      { location_id: "01400943", term: "milk" },
+      env,
+      identity,
+    );
+    expect(productCalls).toBe(2);
+    expect(result).toMatchObject({ products: [{ upc: "0001111041700" }] });
+  });
+
+  it("keeps a lowercase Ralphs chain on the Ralphs site", async () => {
+    const result = await executeTool(
+      "search_products",
+      { location_id: "01400943", term: "milk", chain: "ralphs" },
+      env,
+      identity,
+    );
+    expect(result).toMatchObject({
+      chain: "Ralphs",
+      handoff_url: "https://www.ralphs.com",
+      products: [
+        {},
+        { url: expect.stringContaining("https://www.ralphs.com/p/") },
+      ],
+    });
+  });
+
+  it("does not send an unknown chain to the Kroger website", async () => {
+    const result = await executeTool(
+      "find_stores",
+      { zip: "90210", chain: "Neighborhood Market" },
+      env,
+      identity,
+    );
+    expect(result).toMatchObject({
+      chain: "Neighborhood Market",
+      handoff_url: null,
+    });
+    expect(JSON.stringify(result)).not.toContain("www.kroger.com");
+  });
+
+  it("reports items already added when a later cart item fails", async () => {
+    await connectAccount("auth-code-partial");
+    let posts = 0;
+    fetcher.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (
+          url.pathname.endsWith("/carts") &&
+          (!init?.method || init.method === "GET")
+        )
+          return Response.json({
+            data: [{ id: "2b9b3963-5cac-42f8-9d28-7bebdec0b9e4" }],
+          });
+        if (url.pathname.endsWith("/items")) {
+          posts += 1;
+          if (posts === 1) return new Response(null, { status: 201 });
+          return Response.json(
+            { errors: { reason: "unavailable" } },
+            { status: 500 },
+          );
+        }
+        return Response.json({ error: "unexpected" }, { status: 500 });
+      },
+    );
+    await expect(
+      executeTool(
+        "add_to_cart",
+        {
+          items: [
+            { upc: "0001111041700", quantity: 1 },
+            { upc: "0001111040101", quantity: 1 },
+          ],
+        },
+        env,
+        identity,
+      ),
+    ).rejects.toThrow(/0001111041700/);
+  });
+
+  it("does not restore a token refreshed after disconnect", async () => {
+    await connectAccount("auth-code-race");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 2 * 3600 * 1000);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetcher.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body ?? "");
+        const url = new URL(String(input));
+        if (body.includes("grant_type=refresh_token")) {
+          await gate;
+          return Response.json({
+            access_token: "refreshed-user-token",
+            refresh_token: "user-refresh-token-value",
+            expires_in: 1800,
+            token_type: "bearer",
+            scope: "cart.basic:write",
+          });
+        }
+        if (url.pathname.endsWith("/carts")) return Response.json({ data: [] });
+        return Response.json({ error: "unexpected" }, { status: 500 });
+      },
+    );
+    const adding = executeTool(
+      "add_to_cart",
+      { items: [{ upc: "0001111041700", quantity: 1 }] },
+      env,
+      identity,
+    );
+    await vi.waitFor(() =>
+      expect(
+        fetcher.mock.calls.some((call) =>
+          String(call[1]?.body ?? "").includes("grant_type=refresh_token"),
+        ),
+      ).toBe(true),
+    );
+    await executeTool("disconnect_store", {}, env, identity);
+    release();
+    await expect(adding).rejects.toThrow(/removed/);
+    clock.mockRestore();
+    expect(await executeTool("connect_store", {}, env, identity)).toMatchObject(
+      { connected: false },
+    );
   });
 });
 

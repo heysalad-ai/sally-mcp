@@ -9,7 +9,7 @@ import type {
   StoreMatch,
   StoreSummary,
 } from "../types";
-import { checkoutNote, storefrontFor } from "./chains";
+import { canonicalChain, checkoutNote, storefrontFor } from "./chains";
 import {
   clientAccessToken,
   forgetClientToken,
@@ -166,11 +166,12 @@ function httpsUrl(value: string | undefined): string | null {
 }
 
 function productUrl(chain: string, uri: string | undefined): string | null {
-  if (!uri) return null;
+  const origin = storefrontFor(chain);
+  if (!origin || !uri) return null;
   const path = uri.split("?")[0] ?? "";
   if (!/^\/p\/[A-Za-z0-9._~/-]+$/.test(path) || path.includes(".."))
     return null;
-  return `${storefrontFor(chain)}${path}`;
+  return `${origin}${path}`;
 }
 
 function imageUrl(
@@ -300,17 +301,19 @@ const boundary = (chain: string) => ({
 
 export async function findKrogerStores(env: Env, query: FindStoresQuery) {
   const zip = query.zip.slice(0, 5);
-  const response = await withClient(env, (token) =>
-    krogerRequest(env, "locations", token, {
+  const chain = canonicalChain(query.chain);
+  const response = await withClient(env, async (token) => {
+    const response = await krogerRequest(env, "locations", token, {
       query: {
         "filter.zipCode.near": zip,
-        "filter.chain": query.chain,
+        "filter.chain": chain,
         "filter.limit": String(query.limit),
         "filter.radiusInMiles": String(query.radiusMiles),
       },
-    }),
-  );
-  raise(response, [200]);
+    });
+    raise(response, [200]);
+    return response;
+  });
   const parsed = locationResponse.safeParse(response.json);
   if (!parsed.success)
     throw new ToolError(
@@ -319,8 +322,8 @@ export async function findKrogerStores(env: Env, query: FindStoresQuery) {
     );
   const stores: StoreSummary[] = parsed.data.data.map((store) => ({
     id: store.locationId,
-    chain: store.chain ?? query.chain,
-    name: store.name ?? store.chain ?? query.chain,
+    chain: store.chain ?? chain,
+    name: store.name ?? store.chain ?? chain,
     address: store.address?.addressLine1 ?? "",
     city: store.address?.city ?? "",
     state: store.address?.state ?? "",
@@ -330,7 +333,7 @@ export async function findKrogerStores(env: Env, query: FindStoresQuery) {
     longitude: store.geolocation?.longitude ?? null,
   }));
   return {
-    ...boundary(query.chain),
+    ...boundary(chain),
     zip,
     radius_miles: query.radiusMiles,
     source: "Kroger Locations API",
@@ -350,15 +353,19 @@ export async function searchKrogerProducts(
   env: Env,
   query: SearchProductsQuery,
 ) {
+  const chain = canonicalChain(query.chain);
   const term = krogerTerm(query.term);
   if (!term)
     throw new ToolError(
       "INVALID_SEARCH",
       "Kroger product search needs a term of at least 3 characters and at most 8 words.",
     );
-  const products = await fetchProducts(env, query.locationId, term, query);
+  const products = await fetchProducts(env, query.locationId, term, {
+    chain,
+    limit: query.limit,
+  });
   return {
-    ...boundary(query.chain),
+    ...boundary(chain),
     location_id: query.locationId,
     term,
     source: "Kroger Products API",
@@ -378,16 +385,17 @@ async function fetchProducts(
   term: string,
   query: { chain: string; limit: number },
 ): Promise<CatalogueProduct[]> {
-  const response = await withClient(env, (token) =>
-    krogerRequest(env, "products", token, {
+  const response = await withClient(env, async (token) => {
+    const response = await krogerRequest(env, "products", token, {
       query: {
         "filter.term": term,
         "filter.locationId": locationId,
         "filter.limit": String(query.limit),
       },
-    }),
-  );
-  raise(response, [200]);
+    });
+    raise(response, [200]);
+    return response;
+  });
   const parsed = productResponse.safeParse(response.json);
   if (!parsed.success)
     throw new ToolError(
@@ -401,6 +409,7 @@ async function fetchProducts(
 }
 
 export async function matchKrogerList(env: Env, query: MatchListQuery) {
+  const chain = canonicalChain(query.chain);
   const matches: StoreMatch[] = [];
   for (const item of query.items) {
     const term = krogerTerm(item.name);
@@ -433,7 +442,7 @@ export async function matchKrogerList(env: Env, query: MatchListQuery) {
     const ranked = rankProducts(
       item.name,
       await fetchProducts(env, query.locationId, term, {
-        chain: query.chain,
+        chain,
         limit: 6,
       }),
     );
@@ -463,7 +472,7 @@ export async function matchKrogerList(env: Env, query: MatchListQuery) {
     });
   }
   return {
-    ...boundary(query.chain),
+    ...boundary(chain),
     location_id: query.locationId,
     source: "Kroger Products API",
     store_matches: matches,

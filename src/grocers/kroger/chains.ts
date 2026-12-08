@@ -25,13 +25,25 @@ export const KROGER_STOREFRONTS = {
   Ruler: "https://www.rulerfoods.com",
 } as const;
 
-export function storefrontFor(chain: string): string {
-  if (Object.prototype.hasOwnProperty.call(KROGER_STOREFRONTS, chain))
-    return KROGER_STOREFRONTS[chain as keyof typeof KROGER_STOREFRONTS];
-  return "https://www.kroger.com";
+export function canonicalChain(chain: string): string {
+  const trimmed = chain.trim();
+  const known = Object.keys(KROGER_STOREFRONTS).find(
+    (name) => name.toLowerCase() === trimmed.toLowerCase(),
+  );
+  return known ?? trimmed;
+}
+
+export function storefrontFor(chain: string): string | null {
+  const known = canonicalChain(chain);
+  if (Object.prototype.hasOwnProperty.call(KROGER_STOREFRONTS, known))
+    return KROGER_STOREFRONTS[known as keyof typeof KROGER_STOREFRONTS];
+  return null;
 }
 
 export function checkoutNote(chain: string): string {
   const site = storefrontFor(chain);
-  return `No order was placed and nothing was paid. Review the cart, then check out and pay yourself on ${site} or in the banner's app.`;
+  const destination = site
+    ? `${site} or in the banner's app`
+    : `the ${chain} website or in its app`;
+  return `No order was placed and nothing was paid. Review the cart, then check out and pay yourself on ${destination}.`;
 }

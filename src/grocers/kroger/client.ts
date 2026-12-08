@@ -379,22 +379,55 @@ export function scopeAllowsCart(scope: string | undefined): boolean {
   return scope.split(/\s+/).includes(CART_SCOPE);
 }
 
+function generationKey(userId: string): string {
+  return `kroger:generation:${encodeURIComponent(userId)}`;
+}
+
+export async function customerGeneration(
+  env: Env,
+  userId: string,
+): Promise<string> {
+  return (await env.OAUTH_KV.get(generationKey(userId))) ?? "0";
+}
+
+async function commitStored(
+  env: Env,
+  userId: string,
+  token: StoredToken,
+  generationBefore: string,
+): Promise<void> {
+  await writeStored(env, customerKey(userId), token);
+  if ((await customerGeneration(env, userId)) !== generationBefore) {
+    await env.OAUTH_KV.delete(customerKey(userId));
+    throw new ToolError(
+      "KROGER_RECONNECT",
+      "The Kroger connection was removed before the new token could be saved. Connect again if you still want cart access. Nothing was ordered.",
+    );
+  }
+}
+
 export async function saveCustomerToken(
   env: Env,
   userId: string,
   token: z.infer<typeof oauthToken>,
+  generationBefore: string,
 ): Promise<void> {
   if (!scopeAllowsCart(token.scope))
     throw new ToolError(
       "KROGER_SCOPE",
       "Kroger did not grant cart.basic:write. Approve cart access and try connecting again. Nothing was ordered.",
     );
-  await writeStored(env, customerKey(userId), {
-    access_token: token.access_token,
-    ...(token.refresh_token ? { refresh_token: token.refresh_token } : {}),
-    expires_at: Date.now() + token.expires_in * 1000,
-    ...(token.scope ? { scope: token.scope } : {}),
-  });
+  await commitStored(
+    env,
+    userId,
+    {
+      access_token: token.access_token,
+      ...(token.refresh_token ? { refresh_token: token.refresh_token } : {}),
+      expires_at: Date.now() + token.expires_in * 1000,
+      ...(token.scope ? { scope: token.scope } : {}),
+    },
+    generationBefore,
+  );
 }
 
 export async function exchangeAuthorizationCode(
@@ -424,10 +457,19 @@ export async function deleteCustomerToken(
   env: Env,
   userId: string,
 ): Promise<void> {
+  const current = Number.parseInt(
+    (await env.OAUTH_KV.get(generationKey(userId))) ?? "0",
+    10,
+  );
+  await env.OAUTH_KV.put(
+    generationKey(userId),
+    String((Number.isFinite(current) ? current : 0) + 1),
+  );
   await env.OAUTH_KV.delete(customerKey(userId));
 }
 
 async function refreshStored(env: Env, userId: string): Promise<StoredToken> {
+  const generationBefore = await customerGeneration(env, userId);
   const current = await readStored(env, customerKey(userId));
   if (!current?.refresh_token) {
     await deleteCustomerToken(env, userId);
@@ -454,7 +496,7 @@ async function refreshStored(env: Env, userId: string): Promise<StoredToken> {
     expires_at: Date.now() + token.expires_in * 1000,
     scope: token.scope ?? current.scope,
   };
-  await writeStored(env, customerKey(userId), stored);
+  await commitStored(env, userId, stored, generationBefore);
   return stored;
 }
 

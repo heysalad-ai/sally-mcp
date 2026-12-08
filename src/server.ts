@@ -28,9 +28,9 @@ const descriptions: Record<ToolName, string> = {
   match_store_list:
     "Match a shopping list or recipe ingredients to products at one Kroger-family store. Use recipe_to_list first for a recipe. Defaults to Ralphs. Ranking is catalogue text match, not Sally's sense-check model. Confirm pack counts before adding anything to a cart. Requires Sally sign-in. Does not add to a cart, check out or pay.",
   connect_store:
-    "Start Kroger authorization-code sign-in so Sally can add items to the customer's cart. Returns a Kroger URL. The customer signs in on Kroger's site and approves cart.basic:write. Sally never sees the retailer password. Requires Sally sign-in. Does not place an order or take payment.",
+    "Start Kroger cart access for the signed-in Sally account. Returns a Sally confirmation link. The customer confirms that same Sally account, then signs in on Kroger and approves cart.basic:write. Sally never sees the retailer password. Does not place an order or take payment.",
   add_to_cart:
-    "Add UPCs to the signed-in customer's Kroger cart with the Cart API. Requires connect_store and the cart.basic:write scope. Modality defaults to PICKUP; chain defaults to Ralphs. Kroger cannot place or pay for an order. Checkout happens on ralphs.com or in the Ralphs or Kroger app. Never say an order was placed. Adding an item again increases its quantity.",
+    "Add UPCs to the signed-in customer's Kroger cart with the Cart API. Requires connect_store and the cart.basic:write scope. Modality defaults to PICKUP; chain defaults to Ralphs. Kroger cannot place or pay for an order. Checkout is the returned handoff_url and that banner's app. For Ralphs, that is ralphs.com. Never say an order was placed. Adding an item again increases its quantity.",
   disconnect_store:
     "Delete the saved Kroger cart connection for this Sally account. Does not change the retailer's cart, check out or pay.",
 };

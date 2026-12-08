@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Env } from "../../types";
 import { ToolError } from "../../upstream";
 import type { AddToCartQuery } from "../types";
-import { checkoutNote, storefrontFor } from "./chains";
+import { canonicalChain, checkoutNote, storefrontFor } from "./chains";
 import {
   customerAccessToken,
   krogerRequest,
@@ -27,12 +27,19 @@ function cartItem(
   };
 }
 
-function fail(response: KrogerResponse, chain: string): never {
+function fail(
+  response: KrogerResponse,
+  chain: string,
+  added: string[] = [],
+): never {
   const reason = safeReason(response.json);
   const reconnect = response.status === 401 || response.status === 403;
+  const progress = added.length
+    ? ` Items already accepted: ${added.join(", ")}. Review the cart before retrying so those items are not added again.`
+    : "";
   throw new ToolError(
     reconnect ? "KROGER_RECONNECT" : "KROGER_CART_FAILED",
-    `Kroger did not accept the cart update (${response.status}${reason ? `: ${reason}` : ""}). ${checkoutNote(chain)}`,
+    `Kroger did not accept the cart update (${response.status}${reason ? `: ${reason}` : ""}).${progress} ${checkoutNote(chain)}`,
   );
 }
 
@@ -64,6 +71,7 @@ export async function addKrogerCartItems(
   userId: string,
   query: AddToCartQuery,
 ) {
+  const chain = canonicalChain(query.chain);
   const items = query.items.map((item) => cartItem(item, query.modality));
   let token = await customerAccessToken(env, userId);
   let listed = await krogerRequest(env, "carts", token);
@@ -72,15 +80,15 @@ export async function addKrogerCartItems(
     listed = await krogerRequest(env, "carts", token);
   }
   if (listed.status === 403 || listed.status === 404) {
-    await putPublicCart(env, token, query.chain, items);
+    await putPublicCart(env, token, chain, items);
   } else if (listed.status !== 200) {
-    fail(listed, query.chain);
+    fail(listed, chain);
   } else {
     const parsed = cartList.safeParse(listed.json);
     if (!parsed.success)
       throw new ToolError(
         "KROGER_UNAVAILABLE",
-        `Kroger returned an unexpected cart list. ${checkoutNote(query.chain)}`,
+        `Kroger returned an unexpected cart list. ${checkoutNote(chain)}`,
       );
     const carts = parsed.data.data ?? [];
     if (!carts.length) {
@@ -89,27 +97,29 @@ export async function addKrogerCartItems(
         body: { items },
       });
       if (created.status === 404 || created.status === 405)
-        await putPublicCart(env, token, query.chain, items);
-      else if (!accepted(created.status)) fail(created, query.chain);
+        await putPublicCart(env, token, chain, items);
+      else if (!accepted(created.status)) fail(created, chain);
     } else {
       const id = carts[0]?.id ?? "";
       if (!/^[A-Za-z0-9-]{8,80}$/.test(id))
         throw new ToolError(
           "KROGER_UNAVAILABLE",
-          `Kroger returned an unexpected cart id. ${checkoutNote(query.chain)}`,
+          `Kroger returned an unexpected cart id. ${checkoutNote(chain)}`,
         );
+      const addedUpcs: string[] = [];
       for (const item of items) {
         const added = await krogerRequest(env, `carts/${id}/items`, token, {
           method: "POST",
           body: item,
         });
-        if (!accepted(added.status)) fail(added, query.chain);
+        if (!accepted(added.status)) fail(added, chain, addedUpcs);
+        addedUpcs.push(item.upc);
       }
     }
   }
   return {
     grocer: "kroger" as const,
-    chain: query.chain,
+    chain,
     modality: query.modality,
     items: query.items.map((item) => ({
       upc: item.upc,
@@ -121,7 +131,7 @@ export async function addKrogerCartItems(
     checkout: false as const,
     payment: false as const,
     cart_verified: false as const,
-    handoff_url: storefrontFor(query.chain),
-    message: `Kroger accepted these items into the signed-in customer's cart. Sally cannot read the cart back to confirm it. ${checkoutNote(query.chain)}`,
+    handoff_url: storefrontFor(chain),
+    message: `Kroger accepted these items into the signed-in customer's cart. Sally cannot read the cart back to confirm it. ${checkoutNote(chain)}`,
   };
 }

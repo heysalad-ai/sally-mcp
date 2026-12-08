@@ -53,8 +53,7 @@ export default {
     req = canonical;
     const url = new URL(req.url);
     const origin = req.headers.get("Origin");
-    const krogerCallback =
-      req.method === "GET" ? await handleKrogerCallback(req, env) : null;
+    const krogerCallback = await handleKrogerCallback(req, env);
     if (
       !krogerCallback &&
       origin &&
